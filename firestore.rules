@@ -1,0 +1,529 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // HARDENED GLOBAL PRIMITIVES
+    // =========================================================================
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPrimaryAdminEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'akshayas04041998@gmail.com';
+    }
+
+    function isPrintHubAdmin() {
+      return isPrimaryAdminEmail() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/printHubAdmins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/printHubAdmins/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0 && val <= 1000000;
+    }
+
+    function isValidPhone(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{10}$');
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidPrintHubOrder(data) {
+      return data.keys().hasAll([
+          'orderNumber', 'ownerUid', 'customerName', 'customerPhone',
+          'status', 'priority', 'files', 'totalPages', 'totalPrintablePages',
+          'bwPages', 'colorPages', 'subtotal', 'minimumChargeApplied',
+          'totalAmount', 'amountPaid', 'balanceDue', 'paymentMethod',
+          'paymentStatus', 'pricingSnapshot', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderNumber', 'ownerUid', 'customerName', 'customerPhone', 'notes',
+          'status', 'priority', 'files', 'totalPages', 'totalPrintablePages',
+          'bwPages', 'colorPages', 'subtotal', 'minimumChargeApplied',
+          'totalAmount', 'amountPaid', 'balanceDue', 'paymentMethod',
+          'paymentStatus', 'upiTransactionRef', 'pricingSnapshot',
+          'quoteSignature', 'printHistory', 'createdAt', 'updatedAt', 'completedAt'
+        ])
+        && isNonEmptyString(data.orderNumber, 40)
+        && data.orderNumber.matches('^PH-[0-9]{8}-[A-Z0-9]{4,8}$')
+        && isNonEmptyString(data.ownerUid, 128)
+        && isNonEmptyString(data.customerName, 100)
+        && isValidPhone(data.customerPhone)
+        && isOptionalString(data, 'notes', 500)
+        && data.status in ['pending', 'accepted', 'printing', 'completed', 'cancelled']
+        && data.priority in ['normal', 'urgent']
+        && data.files is list && data.files.size() >= 1 && data.files.size() <= 20
+        && data.files[0] is map
+        && data.totalPages is int && data.totalPages >= 1 && data.totalPages <= 50000
+        && data.totalPrintablePages is int && data.totalPrintablePages >= 1 && data.totalPrintablePages <= 100000
+        && data.bwPages is int && data.bwPages >= 0 && data.bwPages <= 100000
+        && data.colorPages is int && data.colorPages >= 0 && data.colorPages <= 100000
+        && isNonNegNumber(data.subtotal)
+        && data.minimumChargeApplied is bool
+        && isNonNegNumber(data.totalAmount)
+        && isNonNegNumber(data.amountPaid)
+        && isNonNegNumber(data.balanceDue)
+        && data.paymentMethod in ['cash', 'upi', 'mixed']
+        && data.paymentStatus in ['unpaid', 'partial', 'pending_verification', 'paid']
+        && isOptionalString(data, 'upiTransactionRef', 80)
+        && data.pricingSnapshot is map && data.pricingSnapshot.keys().size() <= 30
+        && isOptionalString(data, 'quoteSignature', 128)
+        && (!('printHistory' in data) || (
+          data.printHistory is list &&
+          data.printHistory.size() <= 50 &&
+          (data.printHistory.size() == 0 || data.printHistory[0] is map)
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('completedAt' in data) || data.completedAt == null || data.completedAt is timestamp);
+    }
+
+    function isValidPrintHubCustomer(data) {
+      return data.keys().hasAll(['ownerUid', 'name', 'phone', 'orderCount', 'totalSpent', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'name', 'phone', 'orderCount', 'totalSpent', 'lastOrderNumber', 'notes', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.ownerUid, 128)
+        && isNonEmptyString(data.name, 100)
+        && isValidPhone(data.phone)
+        && data.orderCount is int && data.orderCount >= 0 && data.orderCount <= 100000
+        && isNonNegNumber(data.totalSpent)
+        && isOptionalString(data, 'lastOrderNumber', 40)
+        && isOptionalString(data, 'notes', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrintHubPayment(data) {
+      return data.keys().hasAll([
+          'orderId', 'orderNumber', 'ownerUid', 'customerName', 'customerPhone',
+          'method', 'amount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'orderNumber', 'ownerUid', 'customerName', 'customerPhone',
+          'method', 'amount', 'status', 'upiTransactionRef', 'note',
+          'recordedByEmail', 'createdAt', 'updatedAt', 'verifiedAt'
+        ])
+        && isValidId(data.orderId)
+        && isNonEmptyString(data.orderNumber, 40)
+        && isNonEmptyString(data.ownerUid, 128)
+        && isNonEmptyString(data.customerName, 100)
+        && isValidPhone(data.customerPhone)
+        && data.method in ['cash', 'upi']
+        && isNonNegNumber(data.amount) && data.amount > 0
+        && data.status in ['pending_verification', 'verified', 'paid', 'rejected']
+        && isOptionalString(data, 'upiTransactionRef', 80)
+        && isOptionalString(data, 'note', 300)
+        && isOptionalString(data, 'recordedByEmail', 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('verifiedAt' in data) || data.verifiedAt == null || data.verifiedAt is timestamp);
+    }
+
+    function isValidPrintHubPricing(data) {
+      return data.keys().hasAll([
+          'a4BwSingle', 'a4BwDouble', 'a4ColorSingle', 'a4ColorDouble',
+          'a3BwSingle', 'a3BwDouble', 'a3ColorSingle', 'a3ColorDouble',
+          'legalBwSingle', 'legalBwDouble', 'legalColorSingle', 'legalColorDouble',
+          'letterBwSingle', 'letterBwDouble', 'letterColorSingle', 'letterColorDouble',
+          'minimumOrderCharge', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'a4BwSingle', 'a4BwDouble', 'a4ColorSingle', 'a4ColorDouble',
+          'a3BwSingle', 'a3BwDouble', 'a3ColorSingle', 'a3ColorDouble',
+          'legalBwSingle', 'legalBwDouble', 'legalColorSingle', 'legalColorDouble',
+          'letterBwSingle', 'letterBwDouble', 'letterColorSingle', 'letterColorDouble',
+          'minimumOrderCharge', 'updatedBy', 'updatedAt'
+        ])
+        && isNonNegNumber(data.a4BwSingle) && isNonNegNumber(data.a4BwDouble)
+        && isNonNegNumber(data.a4ColorSingle) && isNonNegNumber(data.a4ColorDouble)
+        && isNonNegNumber(data.a3BwSingle) && isNonNegNumber(data.a3BwDouble)
+        && isNonNegNumber(data.a3ColorSingle) && isNonNegNumber(data.a3ColorDouble)
+        && isNonNegNumber(data.legalBwSingle) && isNonNegNumber(data.legalBwDouble)
+        && isNonNegNumber(data.legalColorSingle) && isNonNegNumber(data.legalColorDouble)
+        && isNonNegNumber(data.letterBwSingle) && isNonNegNumber(data.letterBwDouble)
+        && isNonNegNumber(data.letterColorSingle) && isNonNegNumber(data.letterColorDouble)
+        && isNonNegNumber(data.minimumOrderCharge)
+        && isOptionalString(data, 'updatedBy', 160)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrintHubSettings(data) {
+      return data.keys().hasAll([
+          'shopNameMr', 'shopNameEn', 'upiId', 'upiPayeeName',
+          'contactPhone', 'qrTargetUrl', 'acceptingOrders',
+          'maxFileSizeMb', 'maxFilesPerOrder', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopNameMr', 'shopNameEn', 'upiId', 'upiPayeeName',
+          'contactPhone', 'addressMr', 'addressEn', 'qrTargetUrl',
+          'acceptingOrders', 'maxFileSizeMb', 'maxFilesPerOrder',
+          'updatedBy', 'updatedAt'
+        ])
+        && isNonEmptyString(data.shopNameMr, 140)
+        && isNonEmptyString(data.shopNameEn, 140)
+        && isNonEmptyString(data.upiId, 100)
+        && isNonEmptyString(data.upiPayeeName, 100)
+        && isNonEmptyString(data.contactPhone, 20)
+        && isOptionalString(data, 'addressMr', 240)
+        && isOptionalString(data, 'addressEn', 240)
+        && isNonEmptyString(data.qrTargetUrl, 240)
+        && data.acceptingOrders is bool
+        && data.maxFileSizeMb is int && data.maxFileSizeMb >= 1 && data.maxFileSizeMb <= 50
+        && data.maxFilesPerOrder is int && data.maxFilesPerOrder >= 1 && data.maxFilesPerOrder <= 20
+        && isOptionalString(data, 'updatedBy', 160)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrintHubActivityLog(data) {
+      return data.keys().hasAll(['action', 'entityType', 'entityId', 'actorUid', 'actorEmail', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['action', 'entityType', 'entityId', 'actorUid', 'actorEmail', 'summary', 'createdAt'])
+        && isNonEmptyString(data.action, 64)
+        && data.entityType in ['order', 'payment', 'pricing', 'settings', 'customer', 'admin']
+        && isNonEmptyString(data.entityId, 128)
+        && isNonEmptyString(data.actorUid, 128)
+        && data.actorUid == request.auth.uid
+        && isNonEmptyString(data.actorEmail, 160)
+        && isNonEmptyString(data.summary, 300)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPrintHubAdmin(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'addedBy', 'createdAt'])
+        && isNonEmptyString(data.email, 160)
+        && data.role == 'admin'
+        && isOptionalString(data, 'addedBy', 160)
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // NAMESPACED PRINT HUB COLLECTIONS
+    // =========================================================================
+
+    match /printHubOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().ownerUid == request.auth.uid || isPrintHubAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid || isPrintHubAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidPrintHubOrder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isPrintHubAdmin() || (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().status == 'pending' &&
+            incoming().priority == 'normal' &&
+            incoming().amountPaid == 0 &&
+            incoming().balanceDue == incoming().totalAmount &&
+            incoming().paymentStatus in ['unpaid', 'pending_verification']
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidPrintHubOrder(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isPrintHubAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'priority', 'amountPaid', 'balanceDue',
+              'paymentMethod', 'paymentStatus', 'upiTransactionRef',
+              'printHistory', 'notes', 'completedAt', 'updatedAt'
+            ])
+          ) || (
+            existing().ownerUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'upiTransactionRef', 'paymentStatus', 'paymentMethod', 'updatedAt'
+            ]) &&
+            incoming().paymentStatus == 'pending_verification' &&
+            incoming().paymentMethod == 'upi'
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /printHubCustomers/{customerId} {
+      allow get: if isSignedIn() && isValidId(customerId) && (
+        existing().ownerUid == request.auth.uid || isPrintHubAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid || isPrintHubAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(customerId)
+        && isValidPrintHubCustomer(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isPrintHubAdmin() || incoming().ownerUid == request.auth.uid);
+      allow update: if isVerifiedUser()
+        && isValidId(customerId)
+        && isValidPrintHubCustomer(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().phone == existing().phone
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isPrintHubAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'orderCount', 'totalSpent', 'lastOrderNumber', 'notes', 'updatedAt'
+            ])
+          ) || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'orderCount', 'totalSpent', 'lastOrderNumber', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /printHubPayments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        existing().ownerUid == request.auth.uid || isPrintHubAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid || isPrintHubAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidPrintHubPayment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          exists(/databases/$(database)/documents/printHubOrders/$(incoming().orderId)) ||
+          existsAfter(/databases/$(database)/documents/printHubOrders/$(incoming().orderId))
+        )
+        && (
+          isPrintHubAdmin() || (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().method == 'upi' &&
+            incoming().status == 'pending_verification'
+          )
+        );
+      allow update: if isPrintHubAdmin()
+        && isValidId(paymentId)
+        && isValidPrintHubPayment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().orderId == existing().orderId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'upiTransactionRef', 'note', 'recordedByEmail', 'verifiedAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /printHubPricing/{pricingId} {
+      allow get: if isValidId(pricingId) && pricingId == 'current';
+      allow list: if false;
+      allow create, update: if isPrintHubAdmin()
+        && isValidId(pricingId)
+        && pricingId == 'current'
+        && isValidPrintHubPricing(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /printHubSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'shop';
+      allow list: if false;
+      allow create, update: if isPrintHubAdmin()
+        && isValidId(settingId)
+        && settingId == 'shop'
+        && isValidPrintHubSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /printHubActivityLogs/{logId} {
+      allow get: if isPrintHubAdmin() && isValidId(logId);
+      allow list: if isPrintHubAdmin();
+      allow create: if isPrintHubAdmin()
+        && isValidId(logId)
+        && isValidPrintHubActivityLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    function isValidInvitationCustomTemplate(data) {
+      return data.keys().hasAll([
+          'id', 'categoryId', 'nameMr', 'nameEn', 'styleId', 'styleLabelMr', 'styleLabelEn',
+          'layout', 'borderStyle', 'pattern', 'motif', 'secondaryMotif', 'fontId',
+          'photoShape', 'palette', 'isCustom', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'categoryId', 'nameMr', 'nameEn', 'styleId', 'styleLabelMr', 'styleLabelEn',
+          'layout', 'borderStyle', 'pattern', 'motif', 'secondaryMotif', 'fontId',
+          'photoShape', 'palette', 'hasToran', 'hasCornerOrnaments', 'hasMandalaBackdrop',
+          'headerAlignment', 'isCustom', 'createdAt', 'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyString(data.categoryId, 40)
+        && isNonEmptyString(data.nameMr, 120)
+        && isNonEmptyString(data.nameEn, 120)
+        && isNonEmptyString(data.styleId, 50)
+        && isNonEmptyString(data.styleLabelMr, 80)
+        && isNonEmptyString(data.styleLabelEn, 80)
+        && isNonEmptyString(data.layout, 50)
+        && isNonEmptyString(data.borderStyle, 50)
+        && isNonEmptyString(data.pattern, 50)
+        && isNonEmptyString(data.motif, 40)
+        && isNonEmptyString(data.secondaryMotif, 40)
+        && isNonEmptyString(data.fontId, 40)
+        && data.photoShape in ['circle', 'arch', 'rounded', 'oval']
+        && data.palette is map && data.palette.keys().size() <= 16
+        && data.isCustom == true
+        && isOptionalString(data, 'createdAt', 40)
+        && isOptionalString(data, 'updatedBy', 160)
+        && data.updatedAt is timestamp;
+    }
+
+    match /printHubAdmins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (
+        request.auth.uid == adminUid || isPrintHubAdmin()
+      );
+      allow list: if isPrintHubAdmin();
+      allow create, update: if isPrintHubAdmin()
+        && isValidId(adminUid)
+        && isValidPrintHubAdmin(incoming())
+        && incoming().createdAt == request.time;
+      allow delete: if isPrimaryAdminEmail() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    match /invitationCustomTemplates/{templateId} {
+      allow get: if isValidId(templateId);
+      allow list: if true;
+      allow create, update: if isPrintHubAdmin()
+        && isValidId(templateId)
+        && isValidInvitationCustomTemplate(incoming())
+        && incoming().id == templateId
+        && incoming().updatedAt == request.time;
+      allow delete: if isPrintHubAdmin() && isValidId(templateId);
+    }
+
+    function isValidMakerDownloadPayment(data) {
+      return data.keys().hasAll([
+          'toolId', 'format', 'amount', 'status', 'ownerUid',
+          'payerName', 'payerPhone', 'upiTransactionRef',
+          'consumed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'toolId', 'format', 'amount', 'status', 'ownerUid',
+          'payerEmail', 'payerName', 'payerPhone', 'upiTransactionRef',
+          'note', 'consumed', 'verifiedByEmail', 'verifiedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.toolId in ['biodata-maker', 'wedding-invitation', 'job-resume-maker', 'visiting-card-maker']
+        && data.format in ['pdf', 'jpg', 'png', 'whatsapp', 'print']
+        && data.amount is int && data.amount == 2
+        && data.status in ['pending_verification', 'paid', 'rejected']
+        && isNonEmptyString(data.ownerUid, 128)
+        && isOptionalString(data, 'payerEmail', 160)
+        && isNonEmptyString(data.payerName, 100)
+        && data.payerName.size() >= 2
+        && isValidPhone(data.payerPhone)
+        && isNonEmptyString(data.upiTransactionRef, 80)
+        && data.upiTransactionRef.size() >= 6
+        && data.upiTransactionRef.matches('^[A-Za-z0-9\\-_]{6,80}$')
+        && isOptionalString(data, 'note', 300)
+        && data.consumed is bool
+        && isOptionalString(data, 'verifiedByEmail', 160)
+        && (!('verifiedAt' in data) || data.verifiedAt == null || data.verifiedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /makerDownloadPayments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        existing().ownerUid == request.auth.uid || isPrintHubAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid || isPrintHubAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidMakerDownloadPayment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().amount == 2
+        && (
+          isPrintHubAdmin() || (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().status == 'pending_verification' &&
+            incoming().consumed == false &&
+            (!('verifiedAt' in incoming()) || incoming().verifiedAt == null) &&
+            (!('verifiedByEmail' in incoming()) || incoming().verifiedByEmail == '')
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidMakerDownloadPayment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().toolId == existing().toolId
+        && incoming().format == existing().format
+        && incoming().amount == existing().amount
+        && incoming().upiTransactionRef == existing().upiTransactionRef
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isPrintHubAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'consumed', 'verifiedAt', 'verifiedByEmail', 'note', 'updatedAt'
+            ])
+          ) || (
+            existing().ownerUid == request.auth.uid &&
+            existing().status == 'paid' &&
+            existing().consumed == false &&
+            incoming().consumed == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'consumed', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+  }
+}

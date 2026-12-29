@@ -1,0 +1,479 @@
+{
+  "entities": {
+    "PrintHubOrder": {
+      "title": "PrintHubOrder",
+      "description": "Online document printing order submitted by a customer with server-validated price snapshot and private file references (never binary data).",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 40,
+          "pattern": "^PH-[0-9]{8}-[A-Z0-9]{4,8}$",
+          "description": "Unique human-readable order number"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the creator (customer or admin syncing walk-in order)"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 15,
+          "pattern": "^[0-9]{10}$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "printing", "completed", "cancelled"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["normal", "urgent"]
+        },
+        "files": {
+          "type": "array",
+          "description": "Bounded list (1 to 20) of private file metadata objects"
+        },
+        "totalPages": {
+          "type": "integer"
+        },
+        "totalPrintablePages": {
+          "type": "integer"
+        },
+        "bwPages": {
+          "type": "integer"
+        },
+        "colorPages": {
+          "type": "integer"
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "minimumChargeApplied": {
+          "type": "boolean"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "amountPaid": {
+          "type": "number"
+        },
+        "balanceDue": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "upi", "mixed"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["unpaid", "partial", "pending_verification", "paid"]
+        },
+        "upiTransactionRef": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "pricingSnapshot": {
+          "type": "object",
+          "description": "Immutable snapshot of per-page rates active when order was created"
+        },
+        "quoteSignature": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "printHistory": {
+          "type": "array",
+          "description": "Bounded audit history of manual print actions (<= 50 entries)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "ownerUid",
+        "customerName",
+        "customerPhone",
+        "status",
+        "priority",
+        "files",
+        "totalPages",
+        "totalPrintablePages",
+        "bwPages",
+        "colorPages",
+        "subtotal",
+        "minimumChargeApplied",
+        "totalAmount",
+        "amountPaid",
+        "balanceDue",
+        "paymentMethod",
+        "paymentStatus",
+        "pricingSnapshot",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrintHubCustomer": {
+      "title": "PrintHubCustomer",
+      "description": "Customer directory record keyed by normalized 10-digit phone number. Contains PII; strictly restricted to admins or matching ownerUid.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 15,
+          "pattern": "^[0-9]{10}$"
+        },
+        "orderCount": {
+          "type": "integer"
+        },
+        "totalSpent": {
+          "type": "number"
+        },
+        "lastOrderNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "name", "phone", "orderCount", "totalSpent", "createdAt", "updatedAt"]
+    },
+    "PrintHubPayment": {
+      "title": "PrintHubPayment",
+      "description": "Cash or UPI payment transaction record linked to a PrintHubOrder.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "orderNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 40
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 15,
+          "pattern": "^[0-9]{10}$"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["cash", "upi"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_verification", "verified", "paid", "rejected"]
+        },
+        "upiTransactionRef": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "recordedByEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderId",
+        "orderNumber",
+        "ownerUid",
+        "customerName",
+        "customerPhone",
+        "method",
+        "amount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrintHubPricing": {
+      "title": "PrintHubPricing",
+      "description": "Admin-configurable per-page printing rates and minimum order charge.",
+      "type": "object",
+      "properties": {
+        "a4BwSingle": { "type": "number" },
+        "a4BwDouble": { "type": "number" },
+        "a4ColorSingle": { "type": "number" },
+        "a4ColorDouble": { "type": "number" },
+        "a3BwSingle": { "type": "number" },
+        "a3BwDouble": { "type": "number" },
+        "a3ColorSingle": { "type": "number" },
+        "a3ColorDouble": { "type": "number" },
+        "legalBwSingle": { "type": "number" },
+        "legalBwDouble": { "type": "number" },
+        "legalColorSingle": { "type": "number" },
+        "legalColorDouble": { "type": "number" },
+        "letterBwSingle": { "type": "number" },
+        "letterBwDouble": { "type": "number" },
+        "letterColorSingle": { "type": "number" },
+        "letterColorDouble": { "type": "number" },
+        "minimumOrderCharge": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "a4BwSingle",
+        "a4BwDouble",
+        "a4ColorSingle",
+        "a4ColorDouble",
+        "a3BwSingle",
+        "a3BwDouble",
+        "a3ColorSingle",
+        "a3ColorDouble",
+        "legalBwSingle",
+        "legalBwDouble",
+        "legalColorSingle",
+        "legalColorDouble",
+        "letterBwSingle",
+        "letterBwDouble",
+        "letterColorSingle",
+        "letterColorDouble",
+        "minimumOrderCharge",
+        "updatedAt"
+      ]
+    },
+    "PrintHubSettings": {
+      "title": "PrintHubSettings",
+      "description": "Shopkeeper configuration for PRINT HUB including UPI ID, contact details, and QR URL.",
+      "type": "object",
+      "properties": {
+        "shopNameMr": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "shopNameEn": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "upiId": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "upiPayeeName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "contactPhone": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "addressMr": { "type": "string", "maxLength": 240 },
+        "addressEn": { "type": "string", "maxLength": 240 },
+        "qrTargetUrl": { "type": "string", "minLength": 10, "maxLength": 240 },
+        "acceptingOrders": { "type": "boolean" },
+        "maxFileSizeMb": { "type": "integer" },
+        "maxFilesPerOrder": { "type": "integer" },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shopNameMr",
+        "shopNameEn",
+        "upiId",
+        "upiPayeeName",
+        "contactPhone",
+        "qrTargetUrl",
+        "acceptingOrders",
+        "maxFileSizeMb",
+        "maxFilesPerOrder",
+        "updatedAt"
+      ]
+    },
+    "PrintHubActivityLog": {
+      "title": "PrintHubActivityLog",
+      "description": "Immutable admin audit trail recording order status updates, prints, payment verifications, and settings changes.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "entityType": { "type": "string", "enum": ["order", "payment", "pricing", "settings", "customer", "admin"] },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "entityType", "entityId", "actorUid", "actorEmail", "summary", "createdAt"]
+    },
+    "PrintHubAdmin": {
+      "title": "PrintHubAdmin",
+      "description": "Authorized PRINT HUB admin role assignment document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "addedBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "MakerDownloadPayment": {
+      "title": "MakerDownloadPayment",
+      "description": "₹2 UPI payment verification request for downloading from Biodata, Wedding Card, Job Resume, or Visiting Card maker tools.",
+      "type": "object",
+      "properties": {
+        "toolId": {
+          "type": "string",
+          "enum": ["biodata-maker", "wedding-invitation", "job-resume-maker", "visiting-card-maker"]
+        },
+        "format": {
+          "type": "string",
+          "enum": ["pdf", "jpg", "png", "whatsapp", "print"]
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Fixed download fee in INR (must equal 2)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_verification", "paid", "rejected"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "payerEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "payerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "payerPhone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{10}$"
+        },
+        "upiTransactionRef": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9\\-_]{6,80}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "consumed": {
+          "type": "boolean"
+        },
+        "verifiedByEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "toolId",
+        "format",
+        "amount",
+        "status",
+        "ownerUid",
+        "payerName",
+        "payerPhone",
+        "upiTransactionRef",
+        "consumed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/printHubOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/PrintHubOrder" },
+      "description": "All PRINT HUB customer printing orders with server-validated pricing snapshots."
+    },
+    "/printHubCustomers/{customerId}": {
+      "schema": { "$ref": "#/entities/PrintHubCustomer" },
+      "description": "PRINT HUB customer profiles keyed by normalized 10-digit phone number."
+    },
+    "/printHubPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PrintHubPayment" },
+      "description": "Cash and manually verified UPI payment ledger entries."
+    },
+    "/printHubPricing/{pricingId}": {
+      "schema": { "$ref": "#/entities/PrintHubPricing" },
+      "description": "PRINT HUB active pricing table (document ID: current)."
+    },
+    "/printHubSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PrintHubSettings" },
+      "description": "PRINT HUB shop settings and UPI configuration (document ID: shop)."
+    },
+    "/printHubActivityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PrintHubActivityLog" },
+      "description": "Immutable PRINT HUB audit trail logs."
+    },
+    "/printHubAdmins/{adminUid}": {
+      "schema": { "$ref": "#/entities/PrintHubAdmin" },
+      "description": "Protected PRINT HUB admin allowlist documents."
+    },
+    "/makerDownloadPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/MakerDownloadPayment" },
+      "description": "₹2 UPI download payment verification records for the 4 paid maker tools."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "CSC King",
+  "description": "सर्व शासकीय सेवा, CSC डिजीटल टूल्स, PVC व पासपोर्ट प्रिंट हब, PDF युटिलिटी आणि दरपत्रक एकाच ठिकाणी.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
